@@ -144,6 +144,8 @@ select{font:inherit;font-size:16px;min-height:44px;width:100%;border-radius:12px
   <div><div class="label">Reading speed</div><select id="rate"><option value="0.85">Slower</option><option value="1" selected>Normal</option><option value="1.15">Faster</option></select></div>
  </div>
  <div class="label">Voice</div><select id="voice"><option value="">Phone's default voice</option></select>
+ <p class="small" id="voicenote"></p>
+ <button class="ghost" id="saveoff" style="display:none;width:100%">Save lessons in this voice for offline</button>
  <button class="play" id="play">Start listening</button>
  <div class="tools"><button class="ghost" id="back">Back</button><button class="ghost" id="skip">Skip to next</button><button class="ghost" id="test">Test sound</button></div>
  <p class="small">No sound? Turn the volume up and flip the switch on the side of your iPhone off silent. Then press Test sound.</p>
@@ -169,7 +171,7 @@ select{font:inherit;font-size:16px;min-height:44px;width:100%;border-radius:12px
 
 <div class="dlg" id="dlg"><div><p id="dlgtext"></p><div class="grid2"><button class="ghost" id="dlgno">Cancel</button><button class="b-unsure" id="dlgyes">Reset</button></div></div></div>
 
-<script src="ct1.js"></script><script src="ct2.js"></script><script src="qt1.js"></script><script src="qt2.js"></script><script src="tt.js"></script><script src="lessons.js"></script>
+<script src="ct1.js"></script><script src="ct2.js"></script><script src="qt1.js"></script><script src="qt2.js"></script><script src="tt.js"></script><script src="lessons.js"></script><script src="voices.js"></script>
 <script>
 {
 const rows = t => t.split('\n').filter(l => l.trim()).map(l => l.split('|'));
@@ -182,6 +184,7 @@ const KEY = 'core1-flashcards-v1';
 let S = {known:{}, learn:{}, seen:{}, missed:{}, best:null, dom:'all', show:'all', idx:0, gap:'5', rate:'1', voice:'', src:'quiz', lesson:0, lseg:0};
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch(e) {}
 if (!S.mc) { S.src = 'quiz'; S.mc = 1; }
+if (S.voice && S.voice.slice(0, 3) !== 'nv:') S.voice = '';
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -347,15 +350,50 @@ function clean(t) {
     .replace(/(\d)-(\d)/g, '$1 to $2').replace(/\s+/g, ' ');
 }
 function chunks(t) { return clean(t).split(/(?<=[.!?])\s+/); }
-let voices = [];
+const NVS = window.NV || [], NVH = window.NVH || {};
+function nv() { return S.voice && NVS.some(v => 'nv:' + v[0] === S.voice) ? S.voice.slice(3) : ''; }
 function loadVoices() {
-  if (!hasSpeech) return;
-  voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
-  $('voice').innerHTML = '<option value="">Phone\'s default voice</option>' + voices.map(v => `<option value="${esc(v.name)}" ${v.name === S.voice ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+  $('voice').innerHTML = '<option value="">Phone\'s default voice</option>' + NVS.map(v => `<option value="nv:${v[0]}" ${'nv:' + v[0] === S.voice ? 'selected' : ''}>${esc(v[1])}</option>`).join('');
+  voiceNote();
 }
-if (hasSpeech) { loadVoices(); synth.addEventListener?.('voiceschanged', loadVoices); }
+function voiceNote() {
+  const on = !!nv();
+  $('voicenote').textContent = on ? 'Natural voices read the Lessons. Questions, Flashcards and Tips use your phone\'s voice.' : 'Pick one of the 6 natural voices to hear the Lessons read like a real teacher.';
+  $('saveoff').style.display = on ? '' : 'none';
+  $('saveoff').textContent = 'Save lessons in this voice for offline'; $('saveoff').disabled = false;
+}
 let runId = 0, live = [], unlocked = false;
-function quiet() { if (hasSpeech && (synth.speaking || synth.pending)) synth.cancel(); }
+function quiet() { try { au.onended = au.onerror = null; au.pause(); } catch (e) {} if (hasSpeech && (synth.speaking || synth.pending)) synth.cancel(); }
+const au = new Audio(); au.preload = 'auto';
+let auOk = false, blobs = {}, blobKeys = [];
+function auUnlock() { if (auOk) return; auOk = true; try { au.src = 'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA'; const p = au.play(); p && p.catch(() => {}); } catch (e) {} }
+function hh(t) { let h = 5381; for (const ch of t) h = (h * 33 + ch.charCodeAt(0)) >>> 0; return h.toString(36); }
+function lkey(L, j) { const les = LESSONS[L]; return les && les.s[j] != null && NVH[L + '-' + j] === hh(les.s[j]) ? L + '-' + j : ''; }
+function tkey(L, k) { return LESSONS[L] && NVH[L + '-t'] === hh(LESSONS[L].t) ? L + '-' + k : ''; }
+async function clipBlob(url) {
+  if (blobs[url]) return blobs[url];
+  const r = await fetch(url); if (!r.ok) throw new Error('missing');
+  const u = URL.createObjectURL(await r.blob());
+  blobs[url] = u; blobKeys.push(url);
+  if (blobKeys.length > 8) { const old = blobKeys.shift(); URL.revokeObjectURL(blobs[old]); delete blobs[old]; }
+  return u;
+}
+function prefetch(key) { if (nv() && key) clipBlob('audio/' + nv() + '/' + key + '.mp3').catch(() => {}); }
+function sayClip(key, text, done) {
+  if (!nv() || !key) return say(text, done);
+  const id = runId; let moved = false, started = false;
+  const fall = () => { if (moved || id !== runId) return; moved = true; clearTimeout(guard); say(text, done); };
+  const guard = setTimeout(() => { if (!started) fall(); }, 15000);
+  clipBlob('audio/' + nv() + '/' + key + '.mp3').then(src => {
+    if (id !== runId || moved) return;
+    au.onended = () => { if (moved || id !== runId) return; moved = true; clearTimeout(guard); done && done(); };
+    au.onerror = () => { if (!started) fall(); };
+    au.src = src; au.defaultPlaybackRate = au.playbackRate = +S.rate || 1;
+    const p = au.play();
+    const ok = () => { started = true; clearTimeout(guard); au.playbackRate = +S.rate || 1; };
+    if (p && p.then) p.then(ok).catch(fall); else ok();
+  }).catch(fall);
+}
 function say(text, done) {
   const id = runId, parts = [].concat(text).flatMap(chunks).filter(s => s.trim());
   let i = 0;
@@ -364,7 +402,6 @@ function say(text, done) {
     if (i >= parts.length) { live = []; return done && done(); }
     const txt = parts[i++], u = new SpeechSynthesisUtterance(txt);
     u.rate = +S.rate; u.lang = 'en-US'; u.volume = 1;
-    const v = voices.find(v => v.name === S.voice); if (v) u.voice = v;
     let moved = false;
     const go = () => { if (moved) return; moved = true; clearTimeout(guard); step(); };
     const guard = setTimeout(go, 4000 + txt.length * 110 / (+S.rate || 1));
@@ -376,6 +413,7 @@ function say(text, done) {
   step();
 }
 function unlock() {
+  if (nv()) auUnlock();
   if (!hasSpeech || unlocked) return;
   unlocked = true;
   const u = new SpeechSynthesisUtterance(' ');
@@ -429,27 +467,30 @@ function playItem() {
 function playLesson() {
   const les = LESSONS[S.lesson] || LESSONS[0], id = runId;
   if (li >= les.s.length) {
-    if (S.lesson + 1 >= LESSONS.length) { S.lseg = 0; save(); stopListen(); stage('Done', 'You finished all the lessons.', 'Pick a lesson to play it again.'); say(['That was the last lesson. Great work.']); return; }
+    if (S.lesson + 1 >= LESSONS.length) { S.lseg = 0; save(); stopListen(); stage('Done', 'You finished all the lessons.', 'Pick a lesson to play it again.'); runId++; sayClip('end', ['That was the last lesson. Great work.']); return; }
     S.lesson++; li = 0; S.lseg = 0; save(); $('lesson').value = S.lesson;
     const nx = LESSONS[S.lesson];
     stage('Next lesson', nx.t, '');
-    say(['Next lesson. ' + nx.t + '.'], () => { if (id === runId) timer = setTimeout(playLesson, 1200); });
+    sayClip(tkey(S.lesson, 'n'), ['Next lesson. ' + nx.t + '.'], () => { if (id === runId) timer = setTimeout(playLesson, 1200); });
     return;
   }
   S.lseg = li; save();
   const raw = les.s[li], kind = raw.slice(0, 3) === 'R: ' ? 'r' : raw.slice(0, 3) === 'T: ' ? 't' : '', txt = kind ? raw.slice(3) : raw;
   const head = kind === 'r' ? 'Remember this' : kind === 't' ? 'Exam tip' : 'Lesson ' + (S.lesson + 1) + ' \u00b7 part ' + (li + 1) + ' of ' + les.s.length;
   stage(head, txt, les.t);
-  say(kind === 'r' ? ['Remember this.', txt] : kind === 't' ? ['Exam tip.', txt] : [txt], () => { if (id !== runId) return; li++; timer = setTimeout(playLesson, kind ? 1800 : 1000); });
+  sayClip(lkey(S.lesson, li), kind === 'r' ? ['Remember this.', txt] : kind === 't' ? ['Exam tip.', txt] : [txt], () => { if (id !== runId) return; li++; timer = setTimeout(playLesson, kind ? 1800 : 1000); });
+  prefetch(li + 1 < les.s.length ? lkey(S.lesson, li + 1) : tkey(S.lesson + 1, 'n'));
 }
 function startListen() {
-  if (!hasSpeech) { alertBox('This browser cannot read aloud. Try Safari on your iPhone.'); return; }
+  if (!hasSpeech && !(nv() && S.src === 'lessons')) { alertBox('This browser cannot read aloud. Try Safari on your iPhone.'); return; }
+  if (nv()) auUnlock();
   lq = S.src === 'lessons' ? [1] : shuffle(S.src === 'cards' ? listCards() : S.src === 'quiz' ? QUIZ.map(q => ({...q})) : TIPS);
   if (!lq.length) { alertBox('No cards to play with your current Cards setting. Pick another topic on the Cards tab.'); return; }
   li = S.src === 'lessons' ? (S.lseg || 0) : 0; playing = true; runId++; quiet();
   $('play').textContent = 'Stop'; $('play').classList.add('stop');
   const id = runId;
-  say([S.src === 'lessons' ? (li ? 'Picking up lesson ' + (S.lesson + 1) + '. ' + LESSONS[S.lesson].t + '.' : 'Lesson ' + (S.lesson + 1) + '. ' + LESSONS[S.lesson].t + '.') : 'Starting. ' + (S.src === 'cards' ? 'After each card you get a few seconds to think before the answer.' : S.src === 'quiz' ? 'Listen to the choices, pick one in your head, then hear the answer.' : 'Here are your exam tips.')], () => { if (id === runId) playItem(); });
+  if (S.src === 'lessons') prefetch(lkey(S.lesson, li));
+  (S.src === 'lessons' ? (t, d) => sayClip(tkey(S.lesson, li ? 'p' : 'i'), t, d) : say)([S.src === 'lessons' ? (li ? 'Picking up lesson ' + (S.lesson + 1) + '. ' + LESSONS[S.lesson].t + '.' : 'Lesson ' + (S.lesson + 1) + '. ' + LESSONS[S.lesson].t + '.') : 'Starting. ' + (S.src === 'cards' ? 'After each card you get a few seconds to think before the answer.' : S.src === 'quiz' ? 'Listen to the choices, pick one in your head, then hear the answer.' : 'Here are your exam tips.')], () => { if (id === runId) playItem(); });
   try { navigator.wakeLock?.request('screen').then(w => { wake = w; }).catch(() => {}); } catch (e) {}
 }
 function stopListen() {
@@ -463,13 +504,28 @@ $('back').addEventListener('click', () => { if (!playing) return; runId++; clear
 $('lesson').innerHTML = LESSONS.map((l, i) => `<option value="${i}">${i + 1}. ${esc(l.t)} (about ${l.m} min)</option>`).join('');
 $('lesson').value = S.lesson || 0;
 $('lesson').addEventListener('change', e => { S.lesson = +e.target.value; S.lseg = 0; save(); if (playing) stopListen(); srcNote(); });
-$('test').addEventListener('click', () => speakNow(['Sound check. If you can hear this, listen mode will work.']));
+$('test').addEventListener('click', () => {
+  if (!nv()) return speakNow(['Sound check. If you can hear this, listen mode will work.']);
+  if (playing) stopListen();
+  auUnlock(); runId++; quiet(); sayClip('test', ['Sound check. If you can hear this, listen mode will work.']);
+});
 $('skip').addEventListener('click', () => { if (!playing) return; runId++; clearTimeout(timer); quiet(); li++; playItem(); });
 $('srcseg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.src = b.dataset.v; save(); srcNote(); if (playing) stopListen(); });
 $('gap').value = S.gap; $('rate').value = S.rate;
 $('gap').addEventListener('change', e => { S.gap = e.target.value; save(); });
 $('rate').addEventListener('change', e => { S.rate = e.target.value; save(); });
-$('voice').addEventListener('change', e => { S.voice = e.target.value; save(); });
+$('voice').addEventListener('change', e => { S.voice = e.target.value; save(); voiceNote(); if (playing) stopListen(); });
+$('saveoff').addEventListener('click', async () => {
+  const v = nv(), b = $('saveoff'); if (!v) return;
+  const keys = ['test', 'end']; LESSONS.forEach((l, i) => { if (tkey(i, 'i')) keys.push(i + '-i', i + '-p', i + '-n'); l.s.forEach((_, j) => { if (lkey(i, j)) keys.push(i + '-' + j); }); });
+  b.disabled = true; let n = 0, bad = 0;
+  for (const k of keys) {
+    try { const r = await fetch('audio/' + v + '/' + k + '.mp3'); if (!r.ok) bad++; await r.arrayBuffer(); } catch (e) { bad++; }
+    if (++n % 10 === 0) b.textContent = 'Saving ' + Math.round(n * 100 / keys.length) + '%';
+  }
+  b.disabled = false; b.textContent = bad ? 'Some lessons did not save. Try again on Wi-Fi.' : 'Saved. Lessons in this voice now play offline.';
+});
+loadVoices();
 document.addEventListener('visibilitychange', async () => { if (playing && document.visibilityState === 'visible' && !wake) { try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} } });
 
 /* ---------- tips ---------- */
