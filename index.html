@@ -353,7 +353,7 @@ function clean(t) {
     .replace(/(\d)-(\d)/g, '$1 to $2').replace(/\s+/g, ' ');
 }
 function chunks(t) { return clean(t).split(/(?<=[.!?])\s+/); }
-const NVS = window.NV || [], NVH = window.NVH || {};
+const NVS = window.NV || [], NVH = window.NVH || {}, NVQ = new Set((window.NVQ || '').split(',').filter(Boolean));
 function nv() { return S.voice && NVS.some(v => 'nv:' + v[0] === S.voice) ? S.voice.slice(3) : ''; }
 function loadVoices() {
   $('voice').innerHTML = '<option value="">Phone\'s default voice</option>' + NVS.map(v => `<option value="nv:${v[0]}" ${'nv:' + v[0] === S.voice ? 'selected' : ''}>${esc(v[1])}</option>`).join('');
@@ -361,9 +361,9 @@ function loadVoices() {
 }
 function voiceNote() {
   const on = !!nv();
-  $('voicenote').textContent = on ? 'Natural voices read the Lessons. Questions, Flashcards and Tips use your phone\'s voice.' : 'Pick one of the 6 natural voices to hear the Lessons read like a real teacher.';
+  $('voicenote').textContent = on ? (NVQ.size ? 'Natural voices read the Lessons and Questions. Flashcards and Tips use your phone\'s voice.' : 'Natural voices read the Lessons. Questions, Flashcards and Tips use your phone\'s voice.') : 'Pick one of the 6 natural voices to hear the Lessons and Questions read like a real person.';
   $('saveoff').style.display = on ? '' : 'none';
-  $('saveoff').textContent = 'Save lessons in this voice for offline'; $('saveoff').disabled = false;
+  $('saveoff').textContent = NVQ.size ? 'Save lessons and questions in this voice for offline' : 'Save lessons in this voice for offline'; $('saveoff').disabled = false;
 }
 let runId = 0, live = [], unlocked = false;
 function quiet() { try { au.onended = au.onerror = null; au.pause(); } catch (e) {} if (hasSpeech && (synth.speaking || synth.pending)) synth.cancel(); }
@@ -378,8 +378,14 @@ async function clipBlob(url) {
   const r = await fetch(url); if (!r.ok) throw new Error('missing');
   const u = URL.createObjectURL(await r.blob());
   blobs[url] = u; blobKeys.push(url);
-  if (blobKeys.length > 8) { const old = blobKeys.shift(); URL.revokeObjectURL(blobs[old]); delete blobs[old]; }
+  if (blobKeys.length > 30) { const old = blobKeys.shift(); URL.revokeObjectURL(blobs[old]); delete blobs[old]; }
   return u;
+}
+function qx(t) { const k = hh(t); return NVQ.has(k) ? 'x-' + k : ''; }
+function sayChain(list, done) {
+  const id = runId; let i = 0;
+  const step = () => { if (id !== runId) return; if (i >= list.length) return done && done(); const [k, t] = list[i++]; sayClip(k, [t], step); };
+  step();
 }
 function prefetch(key) { if (nv() && key) clipBlob('audio/' + nv() + '/' + key + '.mp3').catch(() => {}); }
 function sayClip(key, text, done) {
@@ -457,11 +463,20 @@ function playItem() {
   } else if (S.src === 'quiz') {
     const opts = it._ord || (it._ord = shuffle([0, 1, 2, 3]));
     stage('Question ' + label + ' \u00b7 ' + DNAME[it.d], it.q, opts.map((o, k) => 'ABCD'[k] + '. ' + it.o[o]).join('   '));
-    say([it.q, ...opts.map((o, k) => 'Choice ' + 'ABCD'[k] + ', ' + it.o[o] + '.')], () => think(() => {
-      const L = 'ABCD'[opts.indexOf(0)];
-      stage('Answer \u00b7 ' + label, L + '. ' + it.o[0], it.w);
-      say([`The answer is ${L}, ${it.o[0]}.`, it.w], next);
-    }));
+    const L = 'ABCD'[opts.indexOf(0)];
+    const showAns = () => stage('Answer \u00b7 ' + label, L + '. ' + it.o[0], it.w);
+    if (nv() && NVQ.size) {
+      const ask = [[qx(it.q), it.q], ...opts.flatMap((o, k) => [['ch-' + 'ABCD'[k], 'Choice ' + 'ABCD'[k] + '.'], [qx(it.o[o]), it.o[o] + '.']])];
+      const ans = [['ans-' + L, `The answer is ${L}.`], [qx(it.o[0]), it.o[0] + '.'], [qx(it.w), it.w]];
+      [...ask, ...ans].forEach(p => prefetch(p[0]));
+      const nx = lq[li + 1]; if (nx) prefetch(qx(nx.q));
+      sayChain(ask, () => think(() => { showAns(); sayChain(ans, next); }));
+    } else {
+      say([it.q, ...opts.map((o, k) => 'Choice ' + 'ABCD'[k] + ', ' + it.o[o] + '.')], () => think(() => {
+        showAns();
+        say([`The answer is ${L}, ${it.o[0]}.`, it.w], next);
+      }));
+    }
   } else {
     stage('Tip ' + label, it.s, it.t);
     say([it.s + '.', it.t], next);
@@ -485,7 +500,7 @@ function playLesson() {
   prefetch(li + 1 < les.s.length ? lkey(S.lesson, li + 1) : tkey(S.lesson + 1, 'n'));
 }
 function startListen() {
-  if (!hasSpeech && !(nv() && S.src === 'lessons')) { alertBox('This browser cannot read aloud. Try Safari on your iPhone.'); return; }
+  if (!hasSpeech && !(nv() && (S.src === 'lessons' || (S.src === 'quiz' && NVQ.size)))) { alertBox('This browser cannot read aloud. Try Safari on your iPhone.'); return; }
   if (nv()) auUnlock();
   lq = S.src === 'lessons' ? [1] : shuffle(S.src === 'cards' ? listCards() : S.src === 'quiz' ? QUIZ.map(q => ({...q})) : TIPS);
   if (!lq.length) { alertBox('No cards to play with your current Cards setting. Pick another topic on the Cards tab.'); return; }
@@ -493,7 +508,7 @@ function startListen() {
   $('play').textContent = 'Stop'; $('play').classList.add('stop');
   const id = runId;
   if (S.src === 'lessons') prefetch(lkey(S.lesson, li));
-  (S.src === 'lessons' ? (t, d) => sayClip(tkey(S.lesson, li ? 'p' : 'i'), t, d) : say)([S.src === 'lessons' ? (li ? 'Picking up lesson ' + (S.lesson + 1) + '. ' + LESSONS[S.lesson].t + '.' : 'Lesson ' + (S.lesson + 1) + '. ' + LESSONS[S.lesson].t + '.') : 'Starting. ' + (S.src === 'cards' ? 'After each card you get a few seconds to think before the answer.' : S.src === 'quiz' ? 'Listen to the choices, pick one in your head, then hear the answer.' : 'Here are your exam tips.')], () => { if (id === runId) playItem(); });
+  (S.src === 'lessons' ? (t, d) => sayClip(tkey(S.lesson, li ? 'p' : 'i'), t, d) : S.src === 'quiz' && NVQ.size ? (t, d) => sayClip('qstart', t, d) : say)([S.src === 'lessons' ? (li ? 'Picking up lesson ' + (S.lesson + 1) + '. ' + LESSONS[S.lesson].t + '.' : 'Lesson ' + (S.lesson + 1) + '. ' + LESSONS[S.lesson].t + '.') : 'Starting. ' + (S.src === 'cards' ? 'After each card you get a few seconds to think before the answer.' : S.src === 'quiz' ? 'Listen to the choices, pick one in your head, then hear the answer.' : 'Here are your exam tips.')], () => { if (id === runId) playItem(); });
   try { navigator.wakeLock?.request('screen').then(w => { wake = w; }).catch(() => {}); } catch (e) {}
 }
 function stopListen() {
@@ -520,13 +535,14 @@ $('rate').addEventListener('change', e => { S.rate = e.target.value; save(); });
 $('voice').addEventListener('change', e => { S.voice = e.target.value; save(); voiceNote(); if (playing) stopListen(); });
 $('saveoff').addEventListener('click', async () => {
   const v = nv(), b = $('saveoff'); if (!v) return;
-  const keys = ['test', 'end']; LESSONS.forEach((l, i) => { if (tkey(i, 'i')) keys.push(i + '-i', i + '-p', i + '-n'); l.s.forEach((_, j) => { if (lkey(i, j)) keys.push(i + '-' + j); }); });
+  const keys = ['test', 'end']; if (NVQ.size) { keys.push('qstart'); for (const L of 'ABCD') keys.push('ch-' + L, 'ans-' + L); NVQ.forEach(k => keys.push('x-' + k)); }
+  LESSONS.forEach((l, i) => { if (tkey(i, 'i')) keys.push(i + '-i', i + '-p', i + '-n'); l.s.forEach((_, j) => { if (lkey(i, j)) keys.push(i + '-' + j); }); });
   b.disabled = true; let n = 0, bad = 0;
   for (const k of keys) {
     try { const r = await fetch('audio/' + v + '/' + k + '.mp3'); if (!r.ok) bad++; await r.arrayBuffer(); } catch (e) { bad++; }
     if (++n % 10 === 0) b.textContent = 'Saving ' + Math.round(n * 100 / keys.length) + '%';
   }
-  b.disabled = false; b.textContent = bad ? 'Some lessons did not save. Try again on Wi-Fi.' : 'Saved. Lessons in this voice now play offline.';
+  b.disabled = false; b.textContent = bad ? 'Some files did not save. Try again on Wi-Fi.' : 'Saved. This voice now plays offline.';
 });
 loadVoices();
 document.addEventListener('visibilitychange', async () => { if (playing && document.visibilityState === 'visible' && !wake) { try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} } });
@@ -565,7 +581,7 @@ chips(); buildDeck(false); renderCard(); meter(); srcNote();
 }
 </script>
 <script>
-const APPV = 'v6';
+const APPV = 'v7';
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 let lastCheck = 0;
 async function checkUpdate(force) {
