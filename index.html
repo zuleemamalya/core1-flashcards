@@ -136,7 +136,7 @@ select{font:inherit;font-size:16px;min-height:44px;width:100%;border-radius:12px
   <p>Keep this page open with the screen on. If your phone locks, the voice stops. Your phone's volume and silent switch control the sound.</p>
  </div>
  <div class="label">What to play</div>
- <div class="seg" id="srcseg"><button data-v="cards" aria-pressed="true">Flashcards</button><button data-v="quiz" aria-pressed="false">Quiz questions</button><button data-v="tips" aria-pressed="false">Exam tips</button></div>
+ <div class="seg" id="srcseg"><button data-v="quiz" aria-pressed="true">Multiple choice</button><button data-v="cards" aria-pressed="false">Flashcards</button><button data-v="tips" aria-pressed="false">Exam tips</button></div>
  <p class="small" id="srcnote"></p>
  <div class="grid2">
   <div><div class="label">Think time before the answer</div><select id="gap"><option value="3">3 seconds</option><option value="5" selected>5 seconds</option><option value="8">8 seconds</option><option value="12">12 seconds</option></select></div>
@@ -146,7 +146,7 @@ select{font:inherit;font-size:16px;min-height:44px;width:100%;border-radius:12px
  <button class="play" id="play">Start listening</button>
  <div class="tools"><button class="ghost" id="skip">Skip to next</button><button class="ghost" id="test">Test sound</button></div>
  <p class="small">No sound? Turn the volume up and flip the switch on the side of your iPhone off silent. Then press Test sound.</p>
- <div class="stage" id="stage"><div class="now">Ready</div><div class="say">Press Start, then put the phone down.</div><div class="sub">Each card: the question, a pause to think, then the answer.</div></div>
+ <div class="stage" id="stage"><div class="now">Ready</div><div class="say">Press Start, then put the phone down.</div><div class="sub">You hear a question and choices A to D, a pause to pick one in your head, then the right answer and why.</div></div>
 </section>
 
 <section class="view" id="v-tips">
@@ -178,8 +178,9 @@ const CARDS = D.cards, QUIZ = D.quiz.map((q,i)=>({...q,i})), TIPS = D.tips;
 const DOMS = [['all','All'],['1','1 Mobile'],['2','2 Networking'],['3','3 Hardware'],['4','4 Cloud'],['5','5 Troubleshooting'],['habits','Troubleshooting steps'],['last','Last-day sheet']];
 const DNAME = {'1':'Mobile devices','2':'Networking','3':'Hardware','4':'Virtualization and cloud','5':'Troubleshooting','habits':'Troubleshooting steps','last':'Last-day sheet','exam':'Exam day'};
 const KEY = 'core1-flashcards-v1';
-let S = {known:{}, learn:{}, seen:{}, missed:{}, best:null, dom:'all', show:'all', idx:0, gap:'5', rate:'1', voice:'', src:'cards'};
+let S = {known:{}, learn:{}, seen:{}, missed:{}, best:null, dom:'all', show:'all', idx:0, gap:'5', rate:'1', voice:'', src:'quiz'};
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch(e) {}
+if (!S.mc) { S.src = 'quiz'; S.mc = 1; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -392,7 +393,7 @@ function srcNote() {
   const n = S.src === 'cards' ? listCards().length : S.src === 'quiz' ? QUIZ.length : TIPS.length;
   $('srcnote').textContent = S.src === 'cards'
     ? `${n} cards from your Cards tab setting (${DOMS.find(d => d[0] === S.dom)[1]}${S.show === 'learn' ? ', still learning only' : ''}), shuffled.`
-    : S.src === 'quiz' ? `${n} quiz questions. It reads the four choices, pauses, then gives the answer and why.` : `${n} exam-day tips and memory hooks.`;
+    : S.src === 'quiz' ? `${n} multiple choice questions, shuffled. It reads the question and choices A to D, pauses, then gives the right answer and why.` : `${n} exam-day tips and memory hooks.`;
   for (const b of $('srcseg').children) b.setAttribute('aria-pressed', b.dataset.v === S.src);
 }
 function listCards() { return CARDS.filter(c => (S.dom === 'all' || c.d === S.dom) && (S.show !== 'learn' || S.learn[c.id])); }
