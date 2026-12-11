@@ -108,6 +108,8 @@ select{font:inherit;font-size:16px;min-height:44px;width:100%;border-radius:12px
 .dlg p{margin:0 0 14px}
 .small{font-size:13px;color:var(--mute)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.upd{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:8;display:none;align-items:center;gap:12px;background:#16191c;color:#f2f4f5;border-radius:14px;padding:12px 14px;box-shadow:0 6px 24px #0006;max-width:520px;margin:0 auto}
+.upd.on{display:flex}.upd p{margin:0;flex:1;font-size:15px;line-height:1.35}.upd button{flex:none;background:#f2f4f5;color:#0b0c0d;border:0;border-radius:10px;padding:10px 14px;font-weight:700;font-size:15px}
 </style>
 </head>
 <body>
@@ -169,6 +171,7 @@ select{font:inherit;font-size:16px;min-height:44px;width:100%;border-radius:12px
  <button data-v="tips"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>Tips</button>
 </nav>
 
+<div class="upd" id="upd" role="status"><p>There have been updates. Please refresh this screen to see them.</p><button id="updgo">Refresh</button></div>
 <div class="dlg" id="dlg"><div><p id="dlgtext"></p><div class="grid2"><button class="ghost" id="dlgno">Cancel</button><button class="b-unsure" id="dlgyes">Reset</button></div></div></div>
 
 <script src="ct1.js"></script><script src="ct2.js"></script><script src="qt1.js"></script><script src="qt2.js"></script><script src="tt.js"></script><script src="lessons.js"></script><script src="voices.js"></script>
@@ -561,6 +564,25 @@ document.addEventListener('click', unlock, {once: true});
 chips(); buildDeck(false); renderCard(); meter(); srcNote();
 }
 </script>
-<script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}</script>
+<script>
+const APPV = 'v6';
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+let lastCheck = 0;
+async function checkUpdate(force) {
+  if (!force && Date.now() - lastCheck < 60000) return; lastCheck = Date.now();
+  try { const r = await fetch('version.json?t=' + Date.now(), {cache: 'no-store'}); const j = await r.json(); if (j.v && j.v !== APPV) document.getElementById('upd').classList.add('on'); } catch (e) {}
+}
+setTimeout(() => checkUpdate(true), 3000); setInterval(() => checkUpdate(true), 300000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+addEventListener('focus', () => checkUpdate()); document.addEventListener('click', () => checkUpdate(), true);
+document.getElementById('updgo').addEventListener('click', async () => {
+  const b = document.getElementById('updgo'); b.textContent = 'Updating'; b.disabled = true;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) { await reg.update(); await new Promise(r => { const t = setTimeout(r, 4000); navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(t); r(); }, {once: true}); }); }
+  } catch (e) {}
+  location.reload();
+});
+</script>
 </body>
 </html>
