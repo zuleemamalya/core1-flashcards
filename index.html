@@ -136,7 +136,8 @@ select{font:inherit;font-size:16px;min-height:44px;width:100%;border-radius:12px
   <p>Keep this page open with the screen on. If your phone locks, the voice stops. Your phone's volume and silent switch control the sound.</p>
  </div>
  <div class="label">What to play</div>
- <div class="seg" id="srcseg"><button data-v="quiz" aria-pressed="true">Multiple choice</button><button data-v="cards" aria-pressed="false">Flashcards</button><button data-v="tips" aria-pressed="false">Exam tips</button></div>
+ <div class="seg" id="srcseg"><button data-v="lessons" aria-pressed="false">Lessons</button><button data-v="quiz" aria-pressed="true">Questions</button><button data-v="cards" aria-pressed="false">Flashcards</button><button data-v="tips" aria-pressed="false">Tips</button></div>
+ <div id="lessonpick" style="display:none"><div class="label">Lesson</div><select id="lesson"></select></div>
  <p class="small" id="srcnote"></p>
  <div class="grid2">
   <div><div class="label">Think time before the answer</div><select id="gap"><option value="3">3 seconds</option><option value="5" selected>5 seconds</option><option value="8">8 seconds</option><option value="12">12 seconds</option></select></div>
@@ -144,7 +145,7 @@ select{font:inherit;font-size:16px;min-height:44px;width:100%;border-radius:12px
  </div>
  <div class="label">Voice</div><select id="voice"><option value="">Phone's default voice</option></select>
  <button class="play" id="play">Start listening</button>
- <div class="tools"><button class="ghost" id="skip">Skip to next</button><button class="ghost" id="test">Test sound</button></div>
+ <div class="tools"><button class="ghost" id="back">Back</button><button class="ghost" id="skip">Skip to next</button><button class="ghost" id="test">Test sound</button></div>
  <p class="small">No sound? Turn the volume up and flip the switch on the side of your iPhone off silent. Then press Test sound.</p>
  <div class="stage" id="stage"><div class="now">Ready</div><div class="say">Press Start, then put the phone down.</div><div class="sub">You hear a question and choices A to D, a pause to pick one in your head, then the right answer and why.</div></div>
 </section>
@@ -168,7 +169,7 @@ select{font:inherit;font-size:16px;min-height:44px;width:100%;border-radius:12px
 
 <div class="dlg" id="dlg"><div><p id="dlgtext"></p><div class="grid2"><button class="ghost" id="dlgno">Cancel</button><button class="b-unsure" id="dlgyes">Reset</button></div></div></div>
 
-<script src="ct1.js"></script><script src="ct2.js"></script><script src="qt1.js"></script><script src="qt2.js"></script><script src="tt.js"></script>
+<script src="ct1.js"></script><script src="ct2.js"></script><script src="qt1.js"></script><script src="qt2.js"></script><script src="tt.js"></script><script src="lessons.js"></script>
 <script>
 {
 const rows = t => t.split('\n').filter(l => l.trim()).map(l => l.split('|'));
@@ -178,7 +179,7 @@ const CARDS = D.cards, QUIZ = D.quiz.map((q,i)=>({...q,i})), TIPS = D.tips;
 const DOMS = [['all','All'],['1','1 Mobile'],['2','2 Networking'],['3','3 Hardware'],['4','4 Cloud'],['5','5 Troubleshooting'],['habits','Troubleshooting steps'],['last','Last-day sheet']];
 const DNAME = {'1':'Mobile devices','2':'Networking','3':'Hardware','4':'Virtualization and cloud','5':'Troubleshooting','habits':'Troubleshooting steps','last':'Last-day sheet','exam':'Exam day'};
 const KEY = 'core1-flashcards-v1';
-let S = {known:{}, learn:{}, seen:{}, missed:{}, best:null, dom:'all', show:'all', idx:0, gap:'5', rate:'1', voice:'', src:'quiz'};
+let S = {known:{}, learn:{}, seen:{}, missed:{}, best:null, dom:'all', show:'all', idx:0, gap:'5', rate:'1', voice:'', src:'quiz', lesson:0, lseg:0};
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch(e) {}
 if (!S.mc) { S.src = 'quiz'; S.mc = 1; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} };
@@ -391,7 +392,11 @@ function speakNow(list) {
 let playing = false, lq = [], li = 0, timer = null, wake = null;
 function srcNote() {
   const n = S.src === 'cards' ? listCards().length : S.src === 'quiz' ? QUIZ.length : TIPS.length;
-  $('srcnote').textContent = S.src === 'cards'
+  $('lessonpick').style.display = S.src === 'lessons' ? '' : 'none';
+  if (!playing) $('play').textContent = S.src === 'lessons' && S.lseg ? 'Resume lesson' : 'Start listening';
+  $('srcnote').textContent = S.src === 'lessons'
+    ? `${LESSONS.length} lessons that teach Core 1 like a class, in order. You hear the lesson, plus "Remember this" facts and exam tips. Stop anytime and press Resume to pick up where you left off.`
+    : S.src === 'cards'
     ? `${n} cards from your Cards tab setting (${DOMS.find(d => d[0] === S.dom)[1]}${S.show === 'learn' ? ', still learning only' : ''}), shuffled.`
     : S.src === 'quiz' ? `${n} multiple choice questions, shuffled. It reads the question and choices A to D, pauses, then gives the right answer and why.` : `${n} exam-day tips and memory hooks.`;
   for (const b of $('srcseg').children) b.setAttribute('aria-pressed', b.dataset.v === S.src);
@@ -400,6 +405,7 @@ function listCards() { return CARDS.filter(c => (S.dom === 'all' || c.d === S.do
 function stage(now, txt, sub) { $('stage').innerHTML = `<div class="now">${esc(now)}</div><div class="say">${esc(txt)}</div><div class="sub">${esc(sub || '')}</div>`; }
 function playItem() {
   if (!playing) return;
+  if (S.src === 'lessons') return playLesson();
   if (li >= lq.length) { li = 0; lq = shuffle(lq); }
   const it = lq[li], id = runId, gap = +S.gap * 1000, label = `${li + 1} of ${lq.length}`;
   const next = () => { if (id !== runId) return; li++; timer = setTimeout(playItem, 1500); };
@@ -420,23 +426,43 @@ function playItem() {
     say([it.s + '.', it.t], next);
   }
 }
+function playLesson() {
+  const les = LESSONS[S.lesson] || LESSONS[0], id = runId;
+  if (li >= les.s.length) {
+    if (S.lesson + 1 >= LESSONS.length) { S.lseg = 0; save(); stopListen(); stage('Done', 'You finished all the lessons.', 'Pick a lesson to play it again.'); say(['That was the last lesson. Great work.']); return; }
+    S.lesson++; li = 0; S.lseg = 0; save(); $('lesson').value = S.lesson;
+    const nx = LESSONS[S.lesson];
+    stage('Next lesson', nx.t, '');
+    say(['Next lesson. ' + nx.t + '.'], () => { if (id === runId) timer = setTimeout(playLesson, 1200); });
+    return;
+  }
+  S.lseg = li; save();
+  const raw = les.s[li], kind = raw.slice(0, 3) === 'R: ' ? 'r' : raw.slice(0, 3) === 'T: ' ? 't' : '', txt = kind ? raw.slice(3) : raw;
+  const head = kind === 'r' ? 'Remember this' : kind === 't' ? 'Exam tip' : 'Lesson ' + (S.lesson + 1) + ' \u00b7 part ' + (li + 1) + ' of ' + les.s.length;
+  stage(head, txt, les.t);
+  say(kind === 'r' ? ['Remember this.', txt] : kind === 't' ? ['Exam tip.', txt] : [txt], () => { if (id !== runId) return; li++; timer = setTimeout(playLesson, kind ? 1800 : 1000); });
+}
 function startListen() {
   if (!hasSpeech) { alertBox('This browser cannot read aloud. Try Safari on your iPhone.'); return; }
-  lq = shuffle(S.src === 'cards' ? listCards() : S.src === 'quiz' ? QUIZ.map(q => ({...q})) : TIPS);
+  lq = S.src === 'lessons' ? [1] : shuffle(S.src === 'cards' ? listCards() : S.src === 'quiz' ? QUIZ.map(q => ({...q})) : TIPS);
   if (!lq.length) { alertBox('No cards to play with your current Cards setting. Pick another topic on the Cards tab.'); return; }
-  li = 0; playing = true; runId++; quiet();
+  li = S.src === 'lessons' ? (S.lseg || 0) : 0; playing = true; runId++; quiet();
   $('play').textContent = 'Stop'; $('play').classList.add('stop');
   const id = runId;
-  say(['Starting. ' + (S.src === 'cards' ? 'After each card you get a few seconds to think before the answer.' : S.src === 'quiz' ? 'Listen to the choices, pick one in your head, then hear the answer.' : 'Here are your exam tips.')], () => { if (id === runId) playItem(); });
+  say([S.src === 'lessons' ? (li ? 'Picking up lesson ' + (S.lesson + 1) + '. ' + LESSONS[S.lesson].t + '.' : 'Lesson ' + (S.lesson + 1) + '. ' + LESSONS[S.lesson].t + '.') : 'Starting. ' + (S.src === 'cards' ? 'After each card you get a few seconds to think before the answer.' : S.src === 'quiz' ? 'Listen to the choices, pick one in your head, then hear the answer.' : 'Here are your exam tips.')], () => { if (id === runId) playItem(); });
   try { navigator.wakeLock?.request('screen').then(w => { wake = w; }).catch(() => {}); } catch (e) {}
 }
 function stopListen() {
   playing = false; runId++; clearTimeout(timer); quiet();
-  $('play').textContent = 'Start listening'; $('play').classList.remove('stop');
+  $('play').textContent = S.src === 'lessons' && S.lseg ? 'Resume lesson' : 'Start listening'; $('play').classList.remove('stop');
   try { wake && wake.release(); } catch (e) {} wake = null;
-  stage('Stopped', 'Press Start to pick up again.', '');
+  stage('Stopped', S.src === 'lessons' ? 'Press Resume to pick up where you left off.' : 'Press Start to pick up again.', '');
 }
 $('play').addEventListener('click', () => playing ? stopListen() : startListen());
+$('back').addEventListener('click', () => { if (!playing) return; runId++; clearTimeout(timer); quiet(); li = Math.max(0, li - 1); playItem(); });
+$('lesson').innerHTML = LESSONS.map((l, i) => `<option value="${i}">${i + 1}. ${esc(l.t)} (about ${l.m} min)</option>`).join('');
+$('lesson').value = S.lesson || 0;
+$('lesson').addEventListener('change', e => { S.lesson = +e.target.value; S.lseg = 0; save(); if (playing) stopListen(); srcNote(); });
 $('test').addEventListener('click', () => speakNow(['Sound check. If you can hear this, listen mode will work.']));
 $('skip').addEventListener('click', () => { if (!playing) return; runId++; clearTimeout(timer); quiet(); li++; playItem(); });
 $('srcseg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.src = b.dataset.v; save(); srcNote(); if (playing) stopListen(); });
