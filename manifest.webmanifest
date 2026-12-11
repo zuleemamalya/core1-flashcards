@@ -1,0 +1,1 @@
+{"name": "Core 1 Flashcards", "short_name": "Core 1 Cards", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#16191c", "theme_color": "#16191c", "icons": [{"src": "icon-180.png", "sizes": "180x180", "type": "image/png"}, {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]}
